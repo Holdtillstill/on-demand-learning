@@ -34,6 +34,19 @@ jobs:
           DATABASE_URL: sqlite:///./ci-test.db
           REDIS_URL: redis://localhost:6379/0
           OTEL_EXPORTER_OTLP_ENDPOINT: ""
+      - name: Verify static lesson snapshots match platform content
+        run: |
+          PYTHONPATH=. python ../../scripts/export_platform_academy_static_api.py > /dev/null
+          node ../platform-academy/scripts/sync-reference-static-api.mjs
+          snapshots="../platform-academy/public ../platform-academy/src/components/reference-figma/v1/data.ts"
+          if ! git diff --quiet -- $snapshots; then
+            git diff --stat -- $snapshots
+            echo "::error::Lesson snapshots are stale. Run 'npm --prefix apps/platform-academy run export:static-api' and commit the result."
+            exit 1
+          fi
+        env:
+          REDIS_URL: redis://localhost:6379/0
+          OTEL_EXPORTER_OTLP_ENDPOINT: ""
       - name: Smoke Platform Academy API
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/smoke-artifacts"

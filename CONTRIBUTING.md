@@ -8,6 +8,16 @@ Do not include secrets, AWS account IDs, ARNs, hosted zone IDs, private cloud da
 
 Use [SECURITY.md](SECURITY.md) for vulnerabilities or anything that may expose private infrastructure or sensitive data.
 
+## Updating lesson content
+
+Lesson text lives in `apps/api/app/platform_content.py`. After editing it, regenerate the static snapshots and the browser copy the UI reads:
+
+```bash
+npm --prefix apps/platform-academy run export:static-api
+```
+
+This rewrites `apps/platform-academy/public/{api,static-api}/lessons` and the `lessonDetails` block in `apps/platform-academy/src/components/reference-figma/v1/data.ts`. The backend workflow fails if those files are stale. Keep the number of terms and flashcards per lesson stable so learner progress ids do not shift.
+
 ## Validation
 
 Before opening a pull request, run the checks that match your change:

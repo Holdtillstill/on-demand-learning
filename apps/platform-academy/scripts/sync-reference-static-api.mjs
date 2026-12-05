@@ -95,7 +95,7 @@ const COMMAND_BY_DOMAIN = {
   Terraform: "terraform plan -out=tfplan && terraform show -json tfplan",
 };
 
-function extractJsonArray(source, exportName) {
+function findJsonArrayRange(source, exportName) {
   const marker = `export const ${exportName}`;
   const markerIndex = source.indexOf(marker);
   if (markerIndex < 0) throw new Error(`Could not find ${marker}`);
@@ -128,10 +128,38 @@ function extractJsonArray(source, exportName) {
     if (char === "[") depth += 1;
     if (char === "]") {
       depth -= 1;
-      if (depth === 0) return JSON.parse(source.slice(start, index + 1));
+      if (depth === 0) return { start, end: index + 1 };
     }
   }
   throw new Error(`Could not find array end for ${exportName}`);
+}
+
+function extractJsonArray(source, exportName) {
+  const { start, end } = findJsonArrayRange(source, exportName);
+  return JSON.parse(source.slice(start, end));
+}
+
+// Lesson text is authored in apps/api/app/platform_content.py and exported to
+// public/static-api/lessons by scripts/export_platform_academy_static_api.py.
+// The reference UI reads lessonDetails from data.ts, so copy the exported text
+// fields back into it to keep the browser bundle in step with the API.
+async function syncLessonDetails(source) {
+  const { start, end } = findJsonArrayRange(source, "lessonDetails");
+  const lessons = JSON.parse(source.slice(start, end));
+  const synced = [];
+  for (const lesson of lessons) {
+    const exported = JSON.parse(await readFile(join(PUBLIC_ROOT, "static-api/lessons", `${lesson.id}.json`), "utf8"));
+    synced.push({
+      ...lesson,
+      title: exported.title,
+      summary: exported.summary,
+      body: exported.body,
+      practiceNotes: exported.practice_notes,
+      terms: exported.terms.map((term) => ({ term: term.term, def: term.definition })),
+      flashcards: exported.flashcards.map((card) => ({ q: card.prompt, a: card.answer }))
+    });
+  }
+  return source.slice(0, start) + JSON.stringify(synced, null, 2) + source.slice(end);
 }
 
 function normalize(value) {
@@ -323,7 +351,9 @@ async function writeJson(relativePath, payload) {
   await writeFile(outputPath, `${JSON.stringify(payload)}\n`, "utf8");
 }
 
-const source = await readFile(DATA_PATH, "utf8");
+const originalSource = await readFile(DATA_PATH, "utf8");
+const source = await syncLessonDetails(originalSource);
+if (source !== originalSource) await writeFile(DATA_PATH, source, "utf8");
 const labs = extractJsonArray(source, "labs");
 const resources = extractJsonArray(source, "resources");
 const interviewPacks = extractJsonArray(source, "interviewPacks");

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const generatedFiles = [
+  "src/components/reference-figma/v1/data.ts",
   "public/static-api/platform-academy-resources.json",
   "public/api/platform-academy/resources",
   "public/static-api/platform-academy-interview-prep.json",
