@@ -38,9 +38,9 @@ jobs:
         run: |
           PYTHONPATH=. python ../../scripts/export_platform_academy_static_api.py > /dev/null
           node ../platform-academy/scripts/sync-reference-static-api.mjs
-          snapshots="../platform-academy/public ../platform-academy/src/components/reference-figma/v1/data.ts"
-          if ! git diff --quiet -- $snapshots; then
-            git diff --stat -- $snapshots
+          snapshots=(../platform-academy/public ../platform-academy/src/components/reference-figma/v1/data.ts)
+          if ! git diff --quiet -- "${snapshots[@]}"; then
+            git diff --stat -- "${snapshots[@]}"
             echo "::error::Lesson snapshots are stale. Run 'npm --prefix apps/platform-academy run export:static-api' and commit the result."
             exit 1
           fi
