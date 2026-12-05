@@ -50,7 +50,7 @@ function courseLessonsFor(lesson: LessonDetail) {
 
 function cleanMarkdown(text: string) {
   return text
-    .replace(/^[-*]\\s+/gm, '- ')
+    .replace(/^[-*]\s+/gm, '- ')
     .replace(/`([^`]+)`/g, '$1')
     .trim();
 }
@@ -62,16 +62,16 @@ function splitLessonBody(body: string): LessonBodySection[] {
   let pendingType: 'text' | 'code' = 'text';
 
   const flush = () => {
-    const text = pending.join('\\n').trim();
+    const text = pending.join('\n').trim();
     if (text) current.blocks.push({ type: pendingType, text: cleanMarkdown(text) });
     pending = [];
   };
 
-  for (const line of body.split('\\n')) {
+  for (const line of body.split('\n')) {
     if (line.startsWith('## ')) {
       flush();
       if (current.blocks.length) sections.push(current);
-      current = { title: line.replace(/^##\\s+/, '').trim(), blocks: [] };
+      current = { title: line.replace(/^##\s+/, '').trim(), blocks: [] };
       pendingType = 'text';
       continue;
     }
@@ -95,7 +95,7 @@ function splitLessonBody(body: string): LessonBodySection[] {
 }
 
 function firstPracticeLine(notes: string) {
-  return notes.split('\\n').find((line) => line.trim() && !line.startsWith('Checklist:'))?.replace(/^Scenario:\\s*/, '').trim() || notes.trim();
+  return notes.split('\n').find((line) => line.trim() && !line.startsWith('Checklist:'))?.replace(/^Scenario:\s*/, '').trim() || notes.trim();
 }
 
 export default function LessonReader({ onBack, lessonId, onOpenLesson, onOpenRelatedLab }: LessonReaderProps) {
