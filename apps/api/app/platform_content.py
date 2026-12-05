@@ -719,8 +719,10 @@ $ kubectl -n kube-system logs ds/aws-node -c aws-node --since=15m
                 "Choose capacity models based on operations, isolation, and workload constraints.",
                 """
 ## Capacity choices
-EKS can run Pods on EC2 nodes, managed node groups, self-managed nodes, Karpenter-provisioned nodes, or Fargate profiles. Intermediate operators should know the fit, not just the names.
+EKS can run Pods on EC2 nodes, managed node groups, self-managed nodes, Karpenter-provisioned nodes, EKS Auto Mode, or Fargate profiles. Intermediate operators should know the fit, not just the names.
 - Managed node groups are a conservative default for EC2 worker lifecycle.
+- EKS Auto Mode hands node provisioning, core add-ons, and node patching to AWS; you trade some control for less undifferentiated toil.
+- Node OS matters: EKS stopped publishing Amazon Linux 2 (AL2) optimized AMIs on November 26, 2025, and Kubernetes 1.32 was the last version with AL2 AMIs. Use Amazon Linux 2023 (AL2023) or Bottlerocket for new and upgraded node groups.
 - Fargate reduces node management but has constraints around DaemonSets, storage, and observability patterns.
 - EC2 nodes give more control over instance types, DaemonSets, and performance tuning.
 - Separate system and application capacity with labels, taints, and tolerations.
@@ -729,8 +731,9 @@ EKS can run Pods on EC2 nodes, managed node groups, self-managed nodes, Karpente
 $ kubectl get nodes -L eks.amazonaws.com/nodegroup,topology.kubernetes.io/zone
 $ kubectl describe node NODE_NAME
 $ kubectl get pods -A -o wide --field-selector spec.nodeName=NODE_NAME
-$ kubectl get taint nodes
-Look for system Pods on risky capacity, single-AZ concentration, incompatible DaemonSets, and workloads scheduled onto the wrong node group.
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
+$ kubectl get nodes -o wide
+Check the OS-IMAGE column for nodes still on Amazon Linux 2. Look for system Pods on risky capacity, single-AZ concentration, incompatible DaemonSets, and workloads scheduled onto the wrong node group.
 
 ## Tradeoff
 Fargate can reduce node toil, but EC2 nodes are often better for DaemonSet-heavy platforms and fine-grained cost control.
@@ -764,7 +767,9 @@ $ kubectl get ds -A
                 "Give AWS permissions to the right service account instead of every Pod.",
                 """
 ## Workload identity
-The node IAM role should not be the permission source for every application. IAM Roles for Service Accounts (IRSA) uses the cluster OIDC issuer and projected service account tokens so a workload can assume a scoped IAM role.
+The node IAM role should not be the permission source for every application. EKS offers two ways to give a service account a scoped IAM role:
+- EKS Pod Identity is the current AWS-recommended default. You create a pod identity association (cluster, namespace, service account, role); no per-cluster OIDC provider or trust-policy edits are needed, and session tags enable attribute-based access control. It needs the eks-pod-identity-agent add-on.
+- IAM Roles for Service Accounts (IRSA) uses the cluster OIDC issuer and projected service account tokens with sts:AssumeRoleWithWebIdentity. It still fits direct cross-account access and older SDKs, and it is common in existing clusters.
 - Bind AWS permissions to a namespace and service account.
 - Restrict trust policies to the exact service account subject.
 - Review controllers carefully: ALB controller, ExternalDNS, cert-manager, autoscalers, and secret controllers often need AWS permissions.
@@ -775,10 +780,11 @@ $ kubectl get sa -n kube-system aws-load-balancer-controller -o yaml
 $ kubectl describe pod -n kube-system deploy/aws-load-balancer-controller
 $ aws iam get-role --role-name eks-alb-controller
 $ aws iam get-policy-version --policy-arn POLICY_ARN --version-id v1
+$ aws eks list-pod-identity-associations --cluster-name prod-platform --namespace kube-system
 AWS commands are inspection examples; do not add real credentials for this local project.
 
 ## Failure mode
-If a trust policy uses broad wildcards, another service account may be able to assume permissions intended for one controller.
+If a trust policy uses broad wildcards, another service account may be able to assume permissions intended for one controller. With Pod Identity, review who holds iam:PassRole and eks:CreatePodIdentityAssociation, because they decide which roles can be attached to which service accounts.
                 """,
                 """
 Scenario: ExternalDNS can update more Route 53 zones than intended.
@@ -813,6 +819,8 @@ EKS add-ons are not background magic. They are production components with versio
 - Core add-ons include VPC CNI, CoreDNS, kube-proxy, and CSI drivers.
 - Common platform controllers include AWS Load Balancer Controller, ExternalDNS, cert-manager, metrics-server, and External Secrets.
 - ALB controller behavior depends on Ingress annotations, subnets, security groups, and target type.
+- The AWS Load Balancer Controller also supports the Kubernetes Gateway API (GA in 2026): HTTPRoute and GRPCRoute provision ALBs, and TCPRoute and UDPRoute provision NLBs.
+- The community ingress-nginx controller was retired in March 2026 and no longer gets releases or security fixes. The Ingress API itself is not removed, but new routing work should target Gateway API or a maintained controller; ingress2gateway helps translate manifests.
 - Upgrade add-ons deliberately and read release notes before changing cluster versions.
 
 ## Inspection commands
@@ -820,6 +828,8 @@ $ kubectl get pods -n kube-system
 $ kubectl describe ingress checkout -n payments
 $ kubectl -n kube-system logs deploy/aws-load-balancer-controller --since=20m
 $ kubectl get ingressclass
+$ kubectl get gatewayclass,gateway,httproute -A
+$ kubectl get pods -A -l app.kubernetes.io/name=ingress-nginx
 Look for controller events, bad annotations, missing IAM permissions, subnets not tagged for discovery, and unhealthy targets.
 
 ## Tradeoff
@@ -954,6 +964,8 @@ $ helm template checkout charts/checkout -f values/base.yaml -f values/prod.yaml
                 """
 ## Release review flow
 Intermediate Helm work is about the upgrade path, not only fresh installs. A chart can render and still fail because Kubernetes rejects immutable field changes or because the change is operationally risky.
+
+Helm 4 (November 2025) is the current major version. It adds server-side apply support (HIP-0023), renames --atomic to --rollback-on-failure and --force to --force-replace (old flags warn), and makes post-renderers plugins. Helm 3 bug fixes ended in September 2026 and security fixes end February 10, 2027, so pin and test the Helm version in CI.
 - Run lint for chart structure.
 - Render every supported environment.
 - Diff against live or previous rendered manifests.
@@ -965,6 +977,7 @@ $ helm lint charts/checkout
 $ helm template checkout charts/checkout -f values/prod.yaml > rendered.yaml
 $ helm diff upgrade checkout charts/checkout -n payments -f values/prod.yaml
 $ kubectl apply --dry-run=server -f rendered.yaml
+$ helm upgrade checkout charts/checkout -n payments -f values/prod.yaml --rollback-on-failure --wait
 Server dry-run requires a cluster; use it only against safe local or approved environments.
 
 ## Failure mode
@@ -1252,9 +1265,12 @@ EKS control plane endpoint settings shape how operators, CI, and incident respon
 - Restrict public endpoint CIDRs if public access remains enabled.
 - Private endpoints require VPN, Direct Connect, bastion, or runners inside the VPC.
 - Break-glass access should be documented and tested before incidents.
+- Map IAM principals to Kubernetes permissions with EKS access entries and access policies. The aws-auth ConfigMap is deprecated; AWS recommends the API authentication mode, and moving from CONFIG_MAP to API_AND_CONFIG_MAP to API is one-way.
 
 ## Inspection commands
 $ aws eks describe-cluster --name prod-platform --query 'cluster.resourcesVpcConfig'
+$ aws eks describe-cluster --name prod-platform --query 'cluster.accessConfig'
+$ aws eks list-access-entries --cluster-name prod-platform
 $ kubectl config current-context
 $ kubectl auth can-i get pods -A
 $ kubectl get endpoints -n default kubernetes
@@ -1279,7 +1295,7 @@ $ kubectl auth can-i create deployments -n payments
                     ("Public access CIDR", "Public access CIDR", "Exposure control", "CIDR ranges allowed to reach a public EKS endpoint."),
                     ("Break-glass", "Break-glass", "Emergency access", "A controlled emergency access path for incidents."),
                     ("Bastion", "Bastion", "Access host", "A controlled host used to reach private network resources."),
-                    ("Auth mapping", "Auth mapping", "Identity", "The mapping between AWS identity and Kubernetes permissions."),
+                    ("Access entry", "Access entry", "Identity", "An EKS API object that maps an IAM principal to Kubernetes permissions, replacing the deprecated aws-auth ConfigMap."),
                 ],
                 [
                     ("What is the tradeoff of private EKS endpoints?", "Lower exposure but higher need for reliable operator and automation network access.", "platform"),
@@ -1385,6 +1401,9 @@ $ kubectl get pv,pvc -n data
                 """
 ## Upgrade program
 Production EKS upgrades touch Kubernetes API versions, managed control plane version, node versions, add-ons, controllers, CRDs, and client tooling. Advanced teams rehearse upgrades.
+
+EKS gives each Kubernetes minor version 14 months of standard support, then 12 months of paid extended support (billed per cluster hour). When extended support ends, EKS upgrades the control plane automatically. As of December 2026, 1.35, 1.36, and 1.37 are in standard support and 1.32 to 1.34 are in extended support; always confirm dates on the EKS Kubernetes version lifecycle page.
+- Use EKS upgrade insights to find deprecated API usage the control plane has already seen.
 - Inventory deprecated APIs before upgrading.
 - Upgrade add-ons in a supported order.
 - Roll node groups or Karpenter capacity carefully.
@@ -1393,6 +1412,7 @@ Production EKS upgrades touch Kubernetes API versions, managed control plane ver
 
 ## Inspection commands
 $ kubectl version
+$ aws eks list-insights --cluster-name prod-platform
 $ kubectl api-resources
 $ kubectl get crd
 $ helm list -A

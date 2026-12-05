@@ -67,7 +67,7 @@ function courseLessonsFor(lesson: LessonDetail) {
 
 function cleanMarkdown(text: string) {
   return text
-    .replace(/^[-*]\\s+/gm, '- ')
+    .replace(/^[-*]\s+/gm, '- ')
     .replace(/`([^`]+)`/g, '$1')
     .trim();
 }
@@ -79,16 +79,16 @@ function splitLessonBody(body: string): LessonBodySection[] {
   let pendingType: 'text' | 'code' = 'text';
 
   const flush = () => {
-    const text = pending.join('\\n').trim();
+    const text = pending.join('\n').trim();
     if (text) current.blocks.push({ type: pendingType, text: cleanMarkdown(text) });
     pending = [];
   };
 
-  for (const line of body.split('\\n')) {
+  for (const line of body.split('\n')) {
     if (line.startsWith('## ')) {
       flush();
       if (current.blocks.length) sections.push(current);
-      current = { title: line.replace(/^##\\s+/, '').trim(), blocks: [] };
+      current = { title: line.replace(/^##\s+/, '').trim(), blocks: [] };
       pendingType = 'text';
       continue;
     }
@@ -111,8 +111,19 @@ function splitLessonBody(body: string): LessonBodySection[] {
   return sections;
 }
 
+function practiceDetails(notes: string) {
+  const checklist: string[] = [];
+  const commands: string[] = [];
+  for (const raw of notes.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('- ')) checklist.push(line.slice(2));
+    else if (line.startsWith('$ ')) commands.push(line);
+  }
+  return { checklist, commands };
+}
+
 function firstPracticeLine(notes: string) {
-  return notes.split('\\n').find((line) => line.trim() && !line.startsWith('Checklist:'))?.replace(/^Scenario:\\s*/, '').trim() || notes.trim();
+  return notes.split('\n').find((line) => line.trim() && !line.startsWith('Checklist:'))?.replace(/^Scenario:\s*/, '').trim() || notes.trim();
 }
 
 export default function LessonReader({ onBack, lessonId, onOpenLesson, onOpenRelatedLab }: LessonReaderProps) {
@@ -131,6 +142,7 @@ export default function LessonReader({ onBack, lessonId, onOpenLesson, onOpenRel
   const levelCol = LEVEL_COL[lesson.level];
   const progressPct = Math.round((lesson.sequence / lesson.totalLessons) * 100);
   const lessonSections = splitLessonBody(lesson.body);
+  const practice = practiceDetails(lesson.practiceNotes);
   const openLesson = (targetLesson?: LessonDetail) => {
     if (!targetLesson) return;
     onOpenLesson?.(targetLesson.id);
@@ -235,6 +247,16 @@ export default function LessonReader({ onBack, lessonId, onOpenLesson, onOpenRel
               <p style={{ color: TEXT2, fontSize: 13, lineHeight: 1.65, marginBottom: 14 }}>
                 {firstPracticeLine(lesson.practiceNotes)}
               </p>
+              {practice.checklist.length > 0 && (
+                <ol className="space-y-1.5 mb-4" style={{ color: TEXT2, fontSize: 13, lineHeight: 1.6, listStyle: 'decimal', paddingLeft: 20 }}>
+                  {practice.checklist.map((item) => <li key={item}>{item}</li>)}
+                </ol>
+              )}
+              {practice.commands.length > 0 && (
+                <div className="mb-4">
+                  <CodeBlock title="practice commands">{practice.commands.join('\n')}</CodeBlock>
+                </div>
+              )}
               <button
                 onClick={() => onOpenRelatedLab?.(lesson.id)}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-sm border transition-all text-[10px]"
@@ -447,7 +469,7 @@ function CodeBlock({ title, children }: { title: string; children: string }) {
         <span style={{ color: ACCENT, fontSize: 9, fontFamily: 'var(--font-mono)', opacity: 0.85 }}>{title}</span>
         <button
           aria-label={`Copy ${title}`}
-          onClick={() => { navigator.clipboard.writeText(children).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1800); }}
+          onClick={() => { navigator.clipboard.writeText(children.replace(/^\$ /gm, '')).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1800); }}
           className="flex items-center gap-1 px-1.5 py-0.5 rounded-sm transition-all text-[9px]"
           style={{ background: SURF2, color: copied ? ACCENT : TEXT3, fontFamily: 'var(--font-mono)' }}
           type="button"

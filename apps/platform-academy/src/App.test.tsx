@@ -151,6 +151,15 @@ describe("Platform Academy app", () => {
     expect(fetch).toHaveBeenCalledWith("/static-api/platform-academy-catalog.json", expect.objectContaining({ cache: "force-cache" }));
   });
 
+  it("renders lesson body sections and the practice checklist", async () => {
+    renderApp("/lessons/16");
+
+    expect(await screen.findByRole("heading", { name: "Add-on operating model" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Inspection commands" })).toBeInTheDocument();
+    expect(screen.getByText("An Ingress exists but no ALB appears.")).toBeInTheDocument();
+    expect(screen.getByText("Confirm the IngressClass matches the controller.")).toBeInTheDocument();
+  });
+
   it("uses the Figma status screen while academy data is loading", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
 
